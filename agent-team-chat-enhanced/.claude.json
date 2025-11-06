@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "agent-team-chat": {
+      "command": "/Users/basil_jackson/Documents/agent_team_chat/agent-team-chat-enhanced/.venv/bin/python",
+      "args": [
+        "-m", "agent_team_chat.fastmcp_server"
+      ],
+      "env": {
+        "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+        "ATC_DB_PATH": "/Users/basil_jackson/Documents/agent_team_chat/agent-team-chat-enhanced/data.db",
+        "ATC_IMAGE_DIR": "/Users/basil_jackson/Documents/agent_team_chat/agent-team-chat-enhanced/images"
+      }
+    }
+  }
+}
