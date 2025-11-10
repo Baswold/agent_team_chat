@@ -2,6 +2,22 @@
 
 **Production-ready MCP server with a beautiful web UI** for multi-agent team chat, featuring real-time WebSocket communication, signed webhooks, rate limiting, and a comprehensive DocStation subsystem.
 
+---
+
+## 🚀 **NEW: One-Command Installation!**
+
+**Get started in 2 minutes with our new installation script:**
+
+```bash
+cd agent-team-chat-enhanced
+chmod +x install.sh
+./install.sh
+```
+
+👉 **See [QUICKSTART.md](QUICKSTART.md) for the complete quick start guide!**
+
+---
+
 ## ✨ What's New: Beautiful Web UI!
 
 🎉 **Now includes a stunning web interface** with real-time chat, project management, and agent monitoring!

@@ -6,7 +6,6 @@
     <title>Agent Team Chat - Human Interface</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
     <style>
         body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -53,36 +52,6 @@
         }
         .human-badge {
             background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
-        }
-        .message-bubble {
-            backdrop-filter: blur(10px);
-            background: rgba(255, 255, 255, 0.9);
-        }
-        .agent-message {
-            background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%);
-        }
-        .human-message {
-            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
-            color: white;
-        }
-        .typing-dots {
-            display: inline-block;
-        }
-        .typing-dots::after {
-            content: '...';
-            animation: typing 1.5s infinite;
-        }
-        @keyframes typing {
-            0%, 20% { content: '.'; }
-            40% { content: '..'; }
-            60%, 100% { content: '...'; }
-        }
-        .project-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
-        }
-        .agent-card:hover {
-            transform: translateX(4px);
         }
     </style>
 </head>
@@ -209,6 +178,7 @@
                             <div class="flex-1 relative">
                                 <input type="text"
                                        id="message-input"
+                                       placeholder="Select a project to start messaging..."
                                        class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                                        onkeypress="handleKeyPress(event)"
                                        disabled>
@@ -276,299 +246,105 @@
 
     <script>
         // Global variables
-        let currentProjectId = null;
-        let currentUser = 'human_operator';
-        let isConnected = false;
-        let messageUpdateInterval = null;
-        let agentUpdateInterval = null;
-        let socket = null;
+        window.currentProjectId = null;
+        window.currentUser = 'human_operator';
 
         // Initialize the application
         document.addEventListener('DOMContentLoaded', function() {
-            initializeWebSocket();
-            loadProjects();
-            refreshAgents();
+            window.loadProjects();
+            window.refreshAgents();
 
-            // Start polling for updates every 5 seconds (reduced frequency with WebSocket)
-            messageUpdateInterval = setInterval(updateMessages, 5000);
-            agentUpdateInterval = setInterval(refreshAgents, 10000);
+            // Periodically refresh agents (but not messages - those come via WebSocket)
+            setInterval(() => {
+                window.refreshAgents();
+            }, 10000); // Refresh agents every 10 seconds
         });
 
-        // WebSocket initialization
-        function initializeWebSocket() {
-            socket = io('http://localhost:5001');
-            
-            socket.on('connect', function() {
-                console.log('Connected to server via WebSocket');
-                isConnected = true;
-                updateConnectionStatus();
-            });
-            
-            socket.on('disconnect', function() {
-                console.log('Disconnected from server');
-                isConnected = false;
-                updateConnectionStatus();
-            });
-            
-            socket.on('message_update', function(data) {
-                console.log('Received message update:', data);
-                if (data.project_id == currentProjectId) {
-                    addMessageToUI(data.message);
-                    scrollToBottom();
-                }
-            });
-            
-            socket.on('agent_status_update', function(data) {
-                console.log('Received agent status update:', data);
-                // Refresh agents list when status changes
-                refreshAgents();
-            });
-            
-            socket.on('status', function(data) {
-                console.log('Server status:', data.message);
-            });
-        }
-
-        function updateConnectionStatus() {
-            const statusElement = document.querySelector('.connection-status');
-            if (statusElement) {
-                statusElement.textContent = isConnected ? 'Connected' : 'Disconnected';
-                statusElement.className = `connection-status ${isConnected ? 'text-green-400' : 'text-red-400'}`;
+        // Utility Functions (minimal, most are in api-client.js)
+        window.handleKeyPress = function(event) {
+            if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                window.sendMessage();
             }
+        };
 
-            // Update connection indicator
-            const indicator = document.querySelector('.connection-indicator');
-            if (indicator) {
-                indicator.className = `w-2 h-2 rounded-full ${isConnected ? 'bg-green-400 online-pulse' : 'bg-red-400'}`;
-            }
-        }
+        window.scrollToBottom = function() {
+            const container = document.getElementById('messages-container');
+            container.scrollTop = container.scrollHeight;
+        };
 
-        // Project Management
-        async function loadProjects() {
-            try {
-                const response = await window.apiClient.getProjects();
+        window.showNotification = function(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `fixed top-4 right-4 px-4 py-2 rounded-lg text-white z-50 shadow-lg ${
+                type === 'success' ? 'bg-green-500' :
+                type === 'error' ? 'bg-red-500' :
+                type === 'warning' ? 'bg-yellow-500' : 'bg-blue-500'
+            }`;
+            notification.innerHTML = `<i class="fas fa-${
+                type === 'success' ? 'check-circle' :
+                type === 'error' ? 'exclamation-circle' :
+                type === 'warning' ? 'exclamation-triangle' : 'info-circle'
+            } mr-2"></i>${message}`;
 
-                if (!response.success) {
-                    throw new Error(response.error || 'Failed to load projects');
-                }
+            document.body.appendChild(notification);
 
-                const projects = response.projects || [];
-                const projectsList = document.getElementById('projects-list');
-                projectsList.innerHTML = '';
+            setTimeout(() => {
+                notification.style.opacity = '0';
+                notification.style.transition = 'opacity 0.3s';
+                setTimeout(() => notification.remove(), 300);
+            }, 3000);
+        };
 
-                if (projects.length === 0) {
-                    projectsList.innerHTML = `
-                        <div class="text-center text-gray-400 py-4">
-                            <i class="fas fa-folder-open text-2xl mb-2"></i>
-                            <p class="text-sm">No projects yet</p>
-                            <button onclick="createNewProject()" class="text-blue-400 hover:text-blue-300 text-sm mt-1">
-                                Create your first project
-                            </button>
-                        </div>
-                    `;
-                    return;
-                }
-
-                const colors = ['purple', 'cyan', 'orange', 'green', 'blue', 'pink', 'indigo'];
-                const icons = [
-                    'fas fa-laptop-code', 'fas fa-server', 'fas fa-chart-bar',
-                    'fas fa-cogs', 'fas fa-shield-alt', 'fas fa-database',
-                    'fas fa-mobile-alt', 'fas fa-cloud', 'fas fa-robot'
-                ];
-
-                projects.forEach((project, index) => {
-                    const color = colors[index % colors.length];
-                    const icon = icons[index % icons.length];
-
-                    const projectElement = document.createElement('div');
-                    projectElement.className = `project-card flex items-center p-3 rounded-lg hover:bg-white/10 cursor-pointer transition-all duration-200 ${currentProjectId === project.id ? 'bg-white/20 border-l-4 border-blue-400' : ''}`;
-                    projectElement.onclick = () => selectProject(project.id, project.name, project.description);
-
-                    projectElement.innerHTML = `
-                        <div class="w-10 h-10 rounded-lg bg-${color}-500 flex items-center justify-center mr-3 shadow-md transition-transform duration-200 hover:scale-110">
-                            <i class="${icon} text-white"></i>
-                        </div>
-                        <div class="flex-1">
-                            <div class="font-medium text-sm">${project.name}</div>
-                            <div class="text-xs opacity-75 truncate">${project.description || 'No description'}</div>
-                        </div>
-                        ${currentProjectId === project.id ? '<div class="w-2 h-2 bg-blue-400 rounded-full animate-pulse"></div>' : ''}
-                    `;
-
-                    projectsList.appendChild(projectElement);
-                });
-            } catch (error) {
-                console.error('Failed to load projects:', error);
-                showNotification('Failed to load projects: ' + error.message, 'error');
-            }
-        }
-
-        async function selectProject(projectId, projectName, description) {
-            // Leave previous project room if any
-            if (currentProjectId && socket) {
-                socket.emit('leave_project', { project_id: currentProjectId });
-            }
-
-            currentProjectId = projectId;
-
-            // Join new project room
-            if (socket) {
-                socket.emit('join_project', { project_id: projectId });
-            }
-
-            // Update UI
-            document.getElementById('current-project-name').textContent = projectName;
-            document.getElementById('project-description').textContent = description;
-            document.getElementById('message-input').disabled = false;
-            document.getElementById('send-button').disabled = false;
-
-            // Update project selection in sidebar
-            loadProjects();
-
-            // Load messages for this project
-            await loadMessages(projectId);
-
-            showNotification(`Switched to ${projectName}`, 'success');
-        }
-
-        // Message Management
-        async function loadMessages(projectId) {
-            try {
-                const response = await window.apiClient.getMessages(projectId);
-
-                if (!response.success) {
-                    throw new Error(response.error || 'Failed to load messages');
-                }
-
-                const messages = response.messages || [];
-                const messagesList = document.getElementById('messages-list');
-                messagesList.innerHTML = '';
-
-                if (messages.length === 0) {
-                    messagesList.innerHTML = `
-                        <div class="text-center text-gray-500 py-8">
-                            <i class="fas fa-comments text-4xl mb-4 text-gray-400"></i>
-                            <h3 class="text-lg font-semibold mb-2">Start the conversation</h3>
-                            <p>Send the first message to get your AI agents involved!</p>
-                        </div>
-                    `;
-                    return;
-                }
-
-                // Sort messages by timestamp (oldest first)
-                messages.sort((a, b) => a.timestamp - b.timestamp);
-
-                messages.forEach(message => {
-                    addMessageToUI(message);
-                });
-
-                // Scroll to bottom
-                scrollToBottom();
-            } catch (error) {
-                console.error('Failed to load messages:', error);
-                showNotification('Failed to load messages: ' + error.message, 'error');
-            }
-        }
-
-        async function sendMessage() {
-            const messageInput = document.getElementById('message-input');
-            const content = messageInput.value.trim();
-
-            if (!content || !currentProjectId) return;
-
-            // Disable input while sending
-            messageInput.disabled = true;
-            document.getElementById('send-button').disabled = true;
-
-            try {
-                // Send message to backend
-                const response = await window.apiClient.sendMessage(currentProjectId, content);
-
-                if (!response.success) {
-                    throw new Error(response.error || 'Failed to send message');
-                }
-
-                // Clear input
-                messageInput.value = '';
-
-                // Reload messages to get the new message
-                await loadMessages(currentProjectId);
-
-                showNotification('Message sent!', 'success');
-
-            } catch (error) {
-                console.error('Failed to send message:', error);
-                showNotification('Failed to send message: ' + error.message, 'error');
-
-                // Add message locally as fallback
-                const message = {
-                    id: Date.now(),
-                    agent: 'human_operator',
-                    role: 'user',
-                    content: content,
-                    timestamp: Date.now(),
-                    is_agent: false
-                };
-                addMessageToUI(message);
-                messageInput.value = '';
-                scrollToBottom();
-            } finally {
-                // Re-enable input
-                messageInput.disabled = false;
-                document.getElementById('send-button').disabled = false;
-                messageInput.focus();
-            }
-        }
-
-        function addMessageToUI(message) {
+        window.addMessageToUI = function(message) {
             const messagesList = document.getElementById('messages-list');
-            const messageElement = document.createElement('div');
-            messageElement.className = 'message-animation mb-4';
 
-            const isAgent = message.is_agent;
+            // Clear welcome message if it exists
+            const welcomeMsg = messagesList.querySelector('.text-center');
+            if (welcomeMsg) {
+                messagesList.innerHTML = '';
+            }
+
+            const messageElement = document.createElement('div');
+            messageElement.className = 'message-animation';
+
+            const isAgent = message.is_agent || message.agent !== 'human_operator';
             const avatarUrl = isAgent
                 ? 'https://images.unsplash.com/photo-1485827404703-89b55fcc595e?w=40&h=40&fit=crop&auto=format'
                 : 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=40&h=40&fit=crop&crop=face&auto=format';
 
             const badgeClass = isAgent ? 'agent-badge' : 'human-badge';
             const roleIcon = isAgent ? 'fas fa-robot' : 'fas fa-user';
-            const messageClass = isAgent ? 'agent-message' : 'human-message';
 
             messageElement.innerHTML = `
-                <div class="flex ${isAgent ? 'justify-start' : 'justify-end'}">
-                    <div class="flex max-w-4xl ${isAgent ? 'flex-row' : 'flex-row-reverse'}">
-                        <div class="relative ${isAgent ? 'mr-3' : 'ml-3'}">
-                            <img src="${avatarUrl}" alt="${message.agent} avatar" class="w-10 h-10 rounded-full border-2 border-white shadow-md">
-                            <div class="absolute -bottom-1 -right-1 w-6 h-6 ${badgeClass} rounded-full flex items-center justify-center border-2 border-white shadow-sm">
-                                <i class="${roleIcon} text-white text-xs"></i>
-                            </div>
+                <div class="flex mb-4">
+                    <div class="relative mr-3">
+                        <img src="${avatarUrl}" alt="${message.agent} avatar" class="w-10 h-10 rounded-full border-2 border-gray-200">
+                        <div class="absolute -bottom-1 -right-1 w-6 h-6 ${badgeClass} rounded-full flex items-center justify-center border-2 border-white">
+                            <i class="${roleIcon} text-white text-xs"></i>
                         </div>
-                        <div class="flex-1">
-                            <div class="flex items-center space-x-2 mb-2 ${isAgent ? 'justify-start' : 'justify-end'}">
-                                <span class="font-semibold text-sm ${isAgent ? 'text-purple-600' : 'text-blue-600'}">${message.agent}</span>
-                                <span class="text-xs text-gray-500">${formatTimestamp(message.timestamp)}</span>
-                            </div>
-                            <div class="px-4 py-3 rounded-2xl shadow-sm ${messageClass} ${isAgent ? 'rounded-tl-md' : 'rounded-tr-md'}">
-                                <div class="leading-relaxed ${isAgent ? 'text-gray-800' : 'text-white'}">${formatMessageContent(message.content)}</div>
-                            </div>
+                    </div>
+                    <div class="max-w-3xl flex-1">
+                        <div class="flex items-center space-x-2 mb-1">
+                            <span class="font-semibold ${isAgent ? 'text-purple-600' : 'text-pink-600'}">${message.agent}</span>
+                            <span class="text-xs text-gray-500">${window.formatTimestamp(message.timestamp)}</span>
                         </div>
+                        <div class="text-gray-700 leading-relaxed">${window.formatMessageContent(message.content)}</div>
                     </div>
                 </div>
             `;
 
             messagesList.appendChild(messageElement);
-        }
+        };
 
-        function formatMessageContent(content) {
-            // Basic markdown-like formatting
+        window.formatMessageContent = function(content) {
             return content
                 .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
                 .replace(/\*(.*?)\*/g, '<em>$1</em>')
                 .replace(/`(.*?)`/g, '<code class="bg-gray-100 px-1 rounded">$1</code>')
                 .replace(/\n/g, '<br>');
-        }
+        };
 
-        function formatTimestamp(timestamp) {
+        window.formatTimestamp = function(timestamp) {
             const date = new Date(timestamp);
             const now = new Date();
             const diff = now - date;
@@ -578,277 +354,62 @@
             if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
 
             return date.toLocaleDateString();
-        }
-
-        // Agent Status Management
-        async function refreshAgents() {
-            try {
-                const response = await window.apiClient.getAgentStatuses();
-
-                if (!response.success) {
-                    throw new Error(response.error || 'Failed to get agent statuses');
-                }
-
-                const agents = response.agents || [];
-                const agentsList = document.getElementById('agents-list');
-                agentsList.innerHTML = '';
-
-                if (agents.length === 0) {
-                    agentsList.innerHTML = `
-                        <div class="text-center text-gray-400 py-4">
-                            <i class="fas fa-robot text-2xl mb-2"></i>
-                            <p class="text-sm">No active agents</p>
-                            <p class="text-xs opacity-75 mt-1">Send a message to wake them up!</p>
-                        </div>
-                    `;
-                    return;
-                }
-
-                agents.forEach(agent => {
-                    const agentElement = document.createElement('div');
-                    agentElement.className = 'agent-card flex items-center p-2 rounded-lg hover:bg-white/10 cursor-pointer transition-all duration-200';
-
-                    const statusColor = {
-                        'active': 'bg-green-400',
-                        'idle': 'bg-yellow-400',
-                        'away': 'bg-gray-400'
-                    }[agent.status] || 'bg-gray-400';
-
-                    const lastSeenText = agent.last_seen
-                        ? formatTimestamp(agent.last_seen * 1000)
-                        : 'unknown';
-
-                    agentElement.innerHTML = `
-                        <div class="relative mr-3">
-                            <div class="w-8 h-8 rounded-full bg-gradient-to-br from-purple-400 to-purple-600 flex items-center justify-center shadow-md transition-transform duration-200 hover:scale-110">
-                                <i class="fas fa-robot text-white text-sm"></i>
-                            </div>
-                            <div class="absolute bottom-0 right-0 w-3 h-3 ${statusColor} rounded-full border-2 border-[#1e3a5f] ${agent.status === 'active' ? 'online-pulse' : ''} shadow-sm"></div>
-                        </div>
-                        <div class="flex-1">
-                            <div class="font-medium text-sm">${agent.name}</div>
-                            <div class="text-xs opacity-75 truncate">${agent.specialization || 'AI Agent'}</div>
-                            <div class="text-xs opacity-60">Last seen: ${lastSeenText}</div>
-                        </div>
-                    `;
-
-                    agentsList.appendChild(agentElement);
-                });
-            } catch (error) {
-                console.error('Failed to refresh agents:', error);
-                // Show empty state on error
-                const agentsList = document.getElementById('agents-list');
-                agentsList.innerHTML = `
-                    <div class="text-center text-gray-400 py-4">
-                        <i class="fas fa-exclamation-triangle text-2xl mb-2"></i>
-                        <p class="text-sm">Failed to load agents</p>
-                        <p class="text-xs opacity-75">${error.message}</p>
-                    </div>
-                `;
-            }
-        }
-
-        // Utility Functions
-        function handleKeyPress(event) {
-            if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                sendMessage();
-            }
-        }
-
-        function scrollToBottom() {
-            const container = document.getElementById('messages-container');
-            container.scrollTop = container.scrollHeight;
-        }
-
-        function showNotification(message, type = 'info') {
-            // Create a simple notification system
-            const notification = document.createElement('div');
-            notification.className = `fixed top-4 right-4 px-4 py-2 rounded-lg text-white z-50 ${
-                type === 'success' ? 'bg-green-500' :
-                type === 'error' ? 'bg-red-500' : 'bg-blue-500'
-            }`;
-            notification.textContent = message;
-
-            document.body.appendChild(notification);
-
-            setTimeout(() => {
-                notification.remove();
-            }, 3000);
-        }
+        };
 
         // Modal Management
-        function createNewProject() {
+        window.createNewProject = function() {
             document.getElementById('create-project-modal').classList.remove('hidden');
-        }
+            document.getElementById('new-project-name').focus();
+        };
 
-        function closeCreateProjectModal() {
+        window.closeCreateProjectModal = function() {
             document.getElementById('create-project-modal').classList.add('hidden');
             document.getElementById('new-project-name').value = '';
             document.getElementById('new-project-description').value = '';
-        }
-
-        async function createProject() {
-            const name = document.getElementById('new-project-name').value.trim();
-            const description = document.getElementById('new-project-description').value.trim();
-
-            if (!name) {
-                showNotification('Project name is required', 'error');
-                return;
-            }
-
-            try {
-                const response = await window.apiClient.createProject(name, description);
-
-                if (!response.success) {
-                    throw new Error(response.error || 'Failed to create project');
-                }
-
-                showNotification(`Project "${name}" created successfully!`, 'success');
-                closeCreateProjectModal();
-                loadProjects();
-
-                // Auto-select the new project
-                if (response.project_id) {
-                    setTimeout(() => {
-                        selectProject(response.project_id, name, description);
-                    }, 500);
-                }
-
-            } catch (error) {
-                console.error('Failed to create project:', error);
-                showNotification('Failed to create project: ' + error.message, 'error');
-            }
-        }
+        };
 
         // Documentation
-        function toggleSearchDocs() {
+        window.toggleSearchDocs = function() {
             const panel = document.getElementById('right-panel');
             panel.classList.toggle('hidden');
-        }
-
-        async function searchDocs(query) {
-            if (query.length < 2) {
-                document.getElementById('docs-results').innerHTML = '';
-                return;
+            if (!panel.classList.contains('hidden')) {
+                document.getElementById('docs-search').focus();
             }
-
-            try {
-                const response = await window.apiClient.searchDocs(query);
-
-                if (!response.success) {
-                    throw new Error(response.error || 'Search failed');
-                }
-
-                const results = response.results || [];
-                const resultsContainer = document.getElementById('docs-results');
-                resultsContainer.innerHTML = '';
-
-                if (results.length === 0) {
-                    resultsContainer.innerHTML = `
-                        <div class="text-center text-gray-500 py-4">
-                            <i class="fas fa-search text-2xl mb-2"></i>
-                            <p class="text-sm">No documentation found</p>
-                            <p class="text-xs opacity-75">Try different keywords</p>
-                        </div>
-                    `;
-                    return;
-                }
-
-                results.forEach(result => {
-                    const resultElement = document.createElement('div');
-                    resultElement.className = 'p-3 border border-gray-200 rounded-lg mb-2 cursor-pointer hover:bg-gray-50 transition-colors';
-                    resultElement.innerHTML = `
-                        <div class="font-medium text-sm text-purple-700">${result.title}</div>
-                        <div class="text-xs text-gray-600 mt-1 line-clamp-3">${result.content.substring(0, 150)}...</div>
-                        <div class="text-xs text-gray-400 mt-2">Relevance: ${Math.round(result.score * 100)}%</div>
-                    `;
-
-                    resultElement.onclick = () => {
-                        // Insert reference into message input
-                        const messageInput = document.getElementById('message-input');
-                        const currentValue = messageInput.value;
-                        const reference = `📚 Ref: "${result.title}" - `;
-                        messageInput.value = currentValue + (currentValue ? ' ' : '') + reference;
-                        messageInput.focus();
-                    };
-
-                    resultsContainer.appendChild(resultElement);
-                });
-
-            } catch (error) {
-                console.error('Documentation search failed:', error);
-                document.getElementById('docs-results').innerHTML = `
-                    <div class="text-center text-red-500 py-4">
-                        <i class="fas fa-exclamation-triangle text-2xl mb-2"></i>
-                        <p class="text-sm">Search failed</p>
-                        <p class="text-xs">${error.message}</p>
-                    </div>
-                `;
-            }
-        }
-
-        // Real-time message updates
-        async function updateMessages() {
-            if (currentProjectId) {
-                try {
-                    await loadMessages(currentProjectId);
-                } catch (error) {
-                    console.error('Failed to update messages:', error);
-                }
-            }
-        }
+        };
 
         // Image upload functionality
-        function selectImage() {
+        window.selectImage = function() {
             document.getElementById('image-input').click();
-        }
+        };
 
-        function uploadImage(input) {
+        window.uploadImage = async function(input) {
             if (input.files && input.files[0]) {
                 const file = input.files[0];
                 const reader = new FileReader();
 
-                reader.onload = function(e) {
-                    // In a real implementation, upload to MCP server
-                    showNotification('Image uploaded successfully!', 'success');
+                reader.onload = async function(e) {
+                    try {
+                        const base64Data = e.target.result.split(',')[1];
+                        const response = await window.apiClient.uploadImage(base64Data, file.name);
+
+                        if (response.success) {
+                            window.showNotification('Image uploaded successfully!', 'success');
+                        } else {
+                            throw new Error(response.error || 'Upload failed');
+                        }
+                    } catch (error) {
+                        console.error('Image upload failed:', error);
+                        window.showNotification('Image upload failed: ' + error.message, 'error');
+                    }
                 };
 
                 reader.readAsDataURL(file);
             }
-        }
+        };
 
-        async function showProjectSummary() {
-            if (!currentProjectId) {
-                showNotification('Please select a project first', 'error');
-                return;
-            }
-
-            showNotification('Generating project summary...', 'info');
-
-            try {
-                const response = await window.apiClient.getProjectSummary(currentProjectId);
-
-                if (!response.success) {
-                    throw new Error(response.error || 'Failed to generate summary');
-                }
-
-                // Show summary in a modal or notification
-                const summary = response.summary || 'No summary available';
-                showNotification('Summary generated! Check console for details.', 'success');
-                console.log('Project Summary:', summary);
-
-            } catch (error) {
-                console.error('Failed to generate summary:', error);
-                showNotification('Failed to generate summary: ' + error.message, 'error');
-            }
-        }
-
-        // Cleanup on page unload
-        window.addEventListener('beforeunload', function() {
-            if (messageUpdateInterval) clearInterval(messageUpdateInterval);
-            if (agentUpdateInterval) clearInterval(agentUpdateInterval);
-        });
+        window.toggleEmojiPicker = function() {
+            window.showNotification('Emoji picker coming soon!', 'info');
+        };
     </script>
 </body>
 </html>

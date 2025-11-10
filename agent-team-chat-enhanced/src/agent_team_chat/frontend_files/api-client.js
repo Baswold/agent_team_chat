@@ -8,7 +8,13 @@ class ApiClient {
     constructor(baseUrl = 'http://localhost:5001/api') {
         this.baseUrl = baseUrl;
         this.isConnected = false;
+        this.reconnectAttempts = 0;
+        this.maxReconnectAttempts = 5;
+        this.reconnectDelay = 2000;
+        this.socket = null;
+
         this.checkConnection();
+        this.initializeWebSocket();
     }
 
     async checkConnection() {
@@ -16,11 +22,107 @@ class ApiClient {
             const response = await fetch(`${this.baseUrl}/health`);
             const data = await response.json();
             this.isConnected = data.success;
+            this.reconnectAttempts = 0; // Reset on successful connection
             this.updateConnectionStatus();
         } catch (error) {
             console.error('Connection check failed:', error);
             this.isConnected = false;
             this.updateConnectionStatus();
+            this.attemptReconnect();
+        }
+    }
+
+    attemptReconnect() {
+        if (this.reconnectAttempts < this.maxReconnectAttempts) {
+            this.reconnectAttempts++;
+            const delay = this.reconnectDelay * Math.pow(1.5, this.reconnectAttempts - 1);
+            console.log(`Attempting to reconnect (${this.reconnectAttempts}/${this.maxReconnectAttempts}) in ${delay}ms...`);
+
+            setTimeout(() => {
+                this.checkConnection();
+            }, delay);
+        } else {
+            console.error('Max reconnection attempts reached. Please refresh the page.');
+            this.showReconnectButton();
+        }
+    }
+
+    showReconnectButton() {
+        const statusElement = document.querySelector('.connection-status');
+        if (statusElement) {
+            statusElement.innerHTML = '<button onclick="location.reload()" class="text-red-400 hover:text-red-300 underline">Reconnect</button>';
+        }
+    }
+
+    initializeWebSocket() {
+        try {
+            // Load Socket.IO from CDN if not already loaded
+            if (typeof io === 'undefined') {
+                const script = document.createElement('script');
+                script.src = 'https://cdn.socket.io/4.5.4/socket.io.min.js';
+                script.onload = () => this.connectWebSocket();
+                document.head.appendChild(script);
+            } else {
+                this.connectWebSocket();
+            }
+        } catch (error) {
+            console.error('WebSocket initialization failed:', error);
+        }
+    }
+
+    connectWebSocket() {
+        try {
+            const socketUrl = this.baseUrl.replace('/api', '');
+            this.socket = io(socketUrl, {
+                transports: ['websocket', 'polling'],
+                reconnection: true,
+                reconnectionDelay: 2000,
+                reconnectionAttempts: 10
+            });
+
+            this.socket.on('connect', () => {
+                console.log('WebSocket connected');
+                this.isConnected = true;
+                this.updateConnectionStatus();
+            });
+
+            this.socket.on('disconnect', () => {
+                console.log('WebSocket disconnected');
+                this.isConnected = false;
+                this.updateConnectionStatus();
+            });
+
+            this.socket.on('message_update', (data) => {
+                console.log('Received message update:', data);
+                if (window.currentProjectId === data.project_id) {
+                    window.addMessageToUI(data.message);
+                    window.scrollToBottom();
+                }
+            });
+
+            this.socket.on('agent_status_update', (data) => {
+                console.log('Received agent status update:', data);
+                window.refreshAgents();
+            });
+
+            this.socket.on('status', (data) => {
+                console.log('Server status:', data.message);
+            });
+
+        } catch (error) {
+            console.error('WebSocket connection failed:', error);
+        }
+    }
+
+    joinProjectRoom(projectId) {
+        if (this.socket && this.socket.connected) {
+            this.socket.emit('join_project', { project_id: projectId });
+        }
+    }
+
+    leaveProjectRoom(projectId) {
+        if (this.socket && this.socket.connected) {
+            this.socket.emit('leave_project', { project_id: projectId });
         }
     }
 
@@ -189,13 +291,22 @@ window.loadProjects = async function() {
 };
 
 window.selectProject = async function(projectId, projectName, description) {
+    // Leave previous project room
+    if (window.currentProjectId) {
+        window.apiClient.leaveProjectRoom(window.currentProjectId);
+    }
+
     window.currentProjectId = projectId;
+
+    // Join new project room for real-time updates
+    window.apiClient.joinProjectRoom(projectId);
 
     // Update UI
     document.getElementById('current-project-name').textContent = projectName;
     document.getElementById('project-description').textContent = description;
     document.getElementById('message-input').disabled = false;
     document.getElementById('send-button').disabled = false;
+    document.getElementById('message-input').placeholder = 'Type a message...';
 
     // Update project selection in sidebar
     window.loadProjects();
@@ -479,9 +590,113 @@ window.showProjectSummary = async function() {
     }
 };
 
-// All placeholder/fallback functions removed - UI now uses real data only
+// Fallback functions for offline mode
+window.loadOfflineProjects = function() {
+    // Implementation from original code
+    const projects = [
+        { id: 1, name: "Frontend Development", description: "React/Vue components" },
+        { id: 2, name: "Backend API", description: "REST API development" },
+        { id: 3, name: "Data Analytics", description: "ML and data processing" },
+        { id: 4, name: "DevOps Pipeline", description: "CI/CD and deployment" }
+    ];
 
-// Start connection monitoring
+    // Use the same rendering logic as the real loadProjects function
+    const projectsList = document.getElementById('projects-list');
+    projectsList.innerHTML = '';
+
+    projects.forEach((project, index) => {
+        const colors = ['purple', 'cyan', 'orange', 'green'];
+        const icons = ['fas fa-laptop-code', 'fas fa-server', 'fas fa-chart-bar', 'fas fa-cogs'];
+
+        const projectElement = document.createElement('div');
+        projectElement.className = `flex items-center p-3 rounded-lg hover:bg-white/10 cursor-pointer transition-colors ${window.currentProjectId === project.id ? 'bg-white/20' : ''}`;
+        projectElement.onclick = () => window.selectProject(project.id, project.name, project.description);
+
+        projectElement.innerHTML = `
+            <div class="w-10 h-10 rounded-lg bg-${colors[index]}-500 flex items-center justify-center mr-3 shadow-md">
+                <i class="${icons[index]} text-white"></i>
+            </div>
+            <div class="flex-1">
+                <div class="font-medium">${project.name}</div>
+                <div class="text-xs opacity-75">${project.description}</div>
+            </div>
+        `;
+
+        projectsList.appendChild(projectElement);
+    });
+};
+
+window.loadExampleMessages = function() {
+    const messages = [
+        {
+            id: 1,
+            agent: "APISpecialist",
+            role: "assistant",
+            content: "I've implemented the user authentication endpoints. The JWT token validation is working correctly.",
+            timestamp: Date.now() - 300000,
+            is_agent: true
+        },
+        {
+            id: 2,
+            agent: "human_operator",
+            role: "user",
+            content: "Great! Can you also add rate limiting to prevent brute force attacks?",
+            timestamp: Date.now() - 180000,
+            is_agent: false
+        }
+    ];
+
+    const messagesList = document.getElementById('messages-list');
+    messagesList.innerHTML = '';
+    messages.forEach(window.addMessageToUI);
+    window.scrollToBottom();
+};
+
+window.loadExampleAgents = function() {
+    const agents = [
+        { name: "APISpecialist", status: "active", specialization: "Backend APIs" },
+        { name: "SecurityAuditor", status: "active", specialization: "Security Review" },
+        { name: "UIExpert", status: "idle", specialization: "Frontend UI" }
+    ];
+
+    const agentsList = document.getElementById('agents-list');
+    agentsList.innerHTML = '';
+
+    agents.forEach(agent => {
+        const agentElement = document.createElement('div');
+        agentElement.className = 'flex items-center p-2 rounded-lg hover:bg-white/10 cursor-pointer transition-colors';
+
+        const statusColor = {
+            'active': 'bg-green-400',
+            'idle': 'bg-yellow-400',
+            'away': 'bg-gray-400'
+        }[agent.status];
+
+        agentElement.innerHTML = `
+            <div class="relative mr-3">
+                <div class="w-8 h-8 rounded-full bg-gradient-to-br from-purple-400 to-purple-600 flex items-center justify-center">
+                    <i class="fas fa-robot text-white text-sm"></i>
+                </div>
+                <div class="absolute bottom-0 right-0 w-3 h-3 ${statusColor} rounded-full border-2 border-[#1e3a5f] ${agent.status === 'active' ? 'online-pulse' : ''}"></div>
+            </div>
+            <div class="flex-1">
+                <div class="font-medium text-sm">${agent.name}</div>
+                <div class="text-xs opacity-75">${agent.specialization}</div>
+            </div>
+        `;
+
+        agentsList.appendChild(agentElement);
+    });
+};
+
+// Start connection monitoring with better intervals
+setInterval(() => {
+    if (!window.apiClient.isConnected) {
+        window.apiClient.checkConnection();
+    }
+}, 10000); // Check every 10 seconds if disconnected
+
+// Periodic health check every 30 seconds
 setInterval(() => {
     window.apiClient.checkConnection();
-}, 30000); // Check every 30 seconds
+}, 30000);
