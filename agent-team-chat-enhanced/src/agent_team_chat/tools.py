@@ -264,8 +264,8 @@ def upload_image_base64(ctx: ToolContext, base64_data: str, filename_hint: Optio
         data = decode_base64_data(base64_data)
     except Exception:
         return err("INVALID_REQUEST", "invalid base64 data")
-    if len(data) > 8 * 1024 * 1024:
-        return err("INVALID_REQUEST", "image exceeds 8MB")
+    if len(data) > ctx.max_image_bytes:
+        return err("INVALID_REQUEST", f"image exceeds {ctx.max_image_bytes // (1024 * 1024)}MB")
     # Write temp then validate
     tmp_path = write_bytes(ctx.image_dir, filename_hint or "upload.bin", data)
     valid, mime, reason = validate_image_file(tmp_path)
@@ -275,7 +275,7 @@ def upload_image_base64(ctx: ToolContext, base64_data: str, filename_hint: Optio
         except Exception:
             pass
         message = {
-            "too_large": "image exceeds 8MB",
+            "too_large": f"image exceeds {ctx.max_image_bytes // (1024 * 1024)}MB",
             "unsupported_type": "unsupported image type",
         }.get(reason or "", "invalid image")
         return err("INVALID_REQUEST", message)

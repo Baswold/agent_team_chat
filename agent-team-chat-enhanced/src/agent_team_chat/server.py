@@ -184,8 +184,9 @@ If you see "urgent" or "emergency" in messages:
 Remember: **Silence is often better than noise. Quality over quantity.**
 """
             register_doc(ctx, title="Agent Etiquette", text=etiquette_text, source="seed")
-    except Exception:
-        pass
+    except Exception as e:
+        log = logging.getLogger(__name__)
+        log.warning("Failed to seed Agent Etiquette document: %s", e)
 
     # Lazy import MCP and register tools
     try:

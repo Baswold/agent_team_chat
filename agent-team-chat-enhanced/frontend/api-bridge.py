@@ -272,7 +272,7 @@ def upload_image():
         if not image_data:
             return jsonify({"success": False, "error": "Image data is required"}), 400
 
-        result = upload_image_base64(ctx, image_data=image_data, filename=filename)
+        result = upload_image_base64(ctx, base64_data=image_data, filename_hint=filename)
         return jsonify(result)
     except Exception as e:
         return jsonify({"success": False, "error": str(e)}), 500

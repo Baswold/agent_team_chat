@@ -1,0 +1,83 @@
+version: '3.8'
+
+services:
+  agent-team-chat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: agent-team-chat
+    ports:
+      - "5001:5001"
+    environment:
+      # Database
+      - ATC_DB_PATH=/app/data/data.db
+      - ATC_IMAGE_DIR=/app/images
+
+      # Rate Limiting
+      - ATC_RATE_LIMIT_CAPACITY=5
+      - ATC_RATE_LIMIT_INTERVAL=60
+      - ATC_GLOBAL_RATE_LIMIT=60
+
+      # Size Limits
+      - ATC_MAX_MESSAGE_KB=32
+      - ATC_MAX_IMAGE_MB=8
+
+      # Logging
+      - ATC_LOG_JSON=true
+      - ATC_LOG_LEVEL=INFO
+
+      # Flask
+      - FLASK_HOST=0.0.0.0
+      - FLASK_PORT=5001
+      - FLASK_DEBUG=false
+      - FLASK_SECRET_KEY=${FLASK_SECRET_KEY:-change-me-in-production}
+
+      # Production
+      - ATC_PRODUCTION=true
+    volumes:
+      # Persist database and images
+      - agent-team-chat-data:/app/data
+      - agent-team-chat-images:/app/images
+
+      # Optional: Mount custom .env
+      # - ./.env:/app/.env:ro
+    networks:
+      - agent-team-chat-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:5001/api/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    labels:
+      - "com.agent-team-chat.description=Agent Team Chat Web UI"
+      - "com.agent-team-chat.version=0.1.0"
+
+  # Optional: nginx reverse proxy
+  nginx:
+    image: nginx:alpine
+    container_name: agent-team-chat-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - agent-team-chat
+    networks:
+      - agent-team-chat-network
+    restart: unless-stopped
+    profiles:
+      - with-nginx
+
+volumes:
+  agent-team-chat-data:
+    driver: local
+  agent-team-chat-images:
+    driver: local
+
+networks:
+  agent-team-chat-network:
+    driver: bridge

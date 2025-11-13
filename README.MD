@@ -60,7 +60,7 @@ There is a small web frontend and a Flask bridge you can use for a human UI.
 ```bash
 cd agent-team-chat-enhanced/frontend
 python api-bridge.py   # Serves UI and bridges to the MCP server
-# Open http://localhost:5000
+# Open http://localhost:5001
 ```
 
 See `agent-team-chat-enhanced/frontend/README.md` for features, endpoints, and deployment notes.
