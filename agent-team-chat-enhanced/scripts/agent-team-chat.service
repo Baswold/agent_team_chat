@@ -1,0 +1,36 @@
+[Unit]
+Description=Agent Team Chat Web Service
+Documentation=https://github.com/your-username/agent-team-chat-enhanced
+After=network.target
+
+[Service]
+Type=simple
+User=atc
+Group=atc
+WorkingDirectory=/opt/agent-team-chat/agent-team-chat-enhanced
+Environment="PATH=/opt/agent-team-chat/agent-team-chat-enhanced/venv/bin"
+EnvironmentFile=/opt/agent-team-chat/agent-team-chat-enhanced/.env
+ExecStart=/opt/agent-team-chat/agent-team-chat-enhanced/venv/bin/python -m agent_team_chat.frontend
+
+# Restart policy
+Restart=always
+RestartSec=10
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=agent-team-chat
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/agent-team-chat/data /opt/agent-team-chat/images
+
+# Resource limits
+LimitNOFILE=4096
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target
