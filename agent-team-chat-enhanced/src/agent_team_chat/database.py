@@ -141,6 +141,152 @@ SCHEMA_SQL = [
         tokenize='porter'
     );
     """,
+    # AI Cognition Tools - Memories
+    """
+    CREATE TABLE IF NOT EXISTS memories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent TEXT NOT NULL,
+        project_id INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        content TEXT NOT NULL,
+        tags TEXT NOT NULL DEFAULT '[]',
+        importance INTEGER NOT NULL DEFAULT 5,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        last_accessed TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_memories_agent_project ON memories(agent, project_id);",
+    "CREATE INDEX IF NOT EXISTS idx_memories_importance ON memories(importance DESC);",
+    "CREATE INDEX IF NOT EXISTS idx_memories_key ON memories(key);",
+    # Memory Links (Knowledge Graph)
+    """
+    CREATE TABLE IF NOT EXISTS memory_links (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        from_memory_id INTEGER NOT NULL,
+        to_memory_id INTEGER NOT NULL,
+        relationship TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(from_memory_id) REFERENCES memories(id) ON DELETE CASCADE,
+        FOREIGN KEY(to_memory_id) REFERENCES memories(id) ON DELETE CASCADE
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_memory_links_from ON memory_links(from_memory_id);",
+    "CREATE INDEX IF NOT EXISTS idx_memory_links_to ON memory_links(to_memory_id);",
+    # Reasoning Sessions
+    """
+    CREATE TABLE IF NOT EXISTS reasoning_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent TEXT NOT NULL,
+        project_id INTEGER NOT NULL,
+        goal TEXT NOT NULL,
+        context TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        conclusion TEXT,
+        final_confidence REAL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_reasoning_sessions_agent ON reasoning_sessions(agent, project_id);",
+    "CREATE INDEX IF NOT EXISTS idx_reasoning_sessions_status ON reasoning_sessions(status);",
+    # Reasoning Steps
+    """
+    CREATE TABLE IF NOT EXISTS reasoning_steps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id INTEGER NOT NULL,
+        step_type TEXT NOT NULL,
+        content TEXT NOT NULL,
+        confidence REAL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(session_id) REFERENCES reasoning_sessions(id) ON DELETE CASCADE
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_reasoning_steps_session ON reasoning_steps(session_id);",
+    # Task Plans
+    """
+    CREATE TABLE IF NOT EXISTS task_plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent TEXT NOT NULL,
+        project_id INTEGER NOT NULL,
+        goal TEXT NOT NULL,
+        description TEXT,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_task_plans_agent ON task_plans(agent, project_id);",
+    # Plan Tasks
+    """
+    CREATE TABLE IF NOT EXISTS plan_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        plan_id INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        estimated_effort INTEGER,
+        actual_effort INTEGER,
+        tags TEXT NOT NULL DEFAULT '[]',
+        notes TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        completed_at TIMESTAMP,
+        FOREIGN KEY(plan_id) REFERENCES task_plans(id) ON DELETE CASCADE
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_plan_tasks_plan ON plan_tasks(plan_id);",
+    "CREATE INDEX IF NOT EXISTS idx_plan_tasks_status ON plan_tasks(status);",
+    # Task Dependencies
+    """
+    CREATE TABLE IF NOT EXISTS task_dependencies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER NOT NULL,
+        depends_on_task_id INTEGER NOT NULL,
+        FOREIGN KEY(task_id) REFERENCES plan_tasks(id) ON DELETE CASCADE,
+        FOREIGN KEY(depends_on_task_id) REFERENCES plan_tasks(id) ON DELETE CASCADE
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_task_dependencies_task ON task_dependencies(task_id);",
+    "CREATE INDEX IF NOT EXISTS idx_task_dependencies_depends ON task_dependencies(depends_on_task_id);",
+    # Decisions
+    """
+    CREATE TABLE IF NOT EXISTS decisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent TEXT NOT NULL,
+        project_id INTEGER NOT NULL,
+        decision TEXT NOT NULL,
+        rationale TEXT NOT NULL,
+        alternatives TEXT NOT NULL DEFAULT '[]',
+        impact TEXT,
+        reversible INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'active',
+        outcome TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_decisions_agent ON decisions(agent, project_id);",
+    "CREATE INDEX IF NOT EXISTS idx_decisions_status ON decisions(status);",
+    # Patterns Library
+    """
+    CREATE TABLE IF NOT EXISTS patterns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent TEXT NOT NULL,
+        name TEXT NOT NULL,
+        category TEXT NOT NULL,
+        description TEXT NOT NULL,
+        solution TEXT NOT NULL,
+        when_to_use TEXT NOT NULL,
+        examples TEXT NOT NULL DEFAULT '[]',
+        tags TEXT NOT NULL DEFAULT '[]',
+        usage_count INTEGER NOT NULL DEFAULT 0,
+        last_used TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_patterns_agent ON patterns(agent);",
+    "CREATE INDEX IF NOT EXISTS idx_patterns_category ON patterns(category);",
+    "CREATE INDEX IF NOT EXISTS idx_patterns_usage ON patterns(usage_count DESC);",
 ]
 
 
@@ -152,6 +298,11 @@ class Database:
         self._lock = threading.RLock()
         self._check_fts5_availability()
         self.bootstrap()
+
+    @property
+    def conn(self) -> sqlite3.Connection:
+        """Expose connection for advanced tools that need direct SQL access"""
+        return self._conn
 
     def _check_fts5_availability(self) -> None:
         """Check if FTS5 is available in SQLite. Fail fast if not."""
